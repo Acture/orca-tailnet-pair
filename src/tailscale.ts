@@ -1,10 +1,12 @@
 // Reads the local Tailscale CLI: `tailscale status --json` for the peers and `tailscale whois
 // --json <ip>` to learn which node a connection came from.
 import { existsSync } from 'node:fs'
-import { win32 } from 'node:path'
-import type { CommandRunner } from './exec.ts'
+import { posix, win32 } from 'node:path'
+import type { CommandResult, CommandRunner } from './exec.ts'
 import { parseJsonOutput } from './exec.ts'
 import { firstLabel, normalizeHost } from './net-util.ts'
+import type { TailscaleDiagnostics } from './protocol.ts'
+import { safeMessage } from './secrets.ts'
 
 /**
  * Whether a node belongs to this tailnet. Only `member` is a machine of this tailnet:
@@ -202,35 +204,95 @@ export type TailscaleBinaryOptions = {
 	env?: NodeJS.ProcessEnv
 }
 
-/** The configured path, else a known install location, else `tailscale` from PATH. */
+/** The CLI inside the macOS app (Standalone and Mac App Store variants). */
+export const MAC_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+
+/**
+ * Where the Tailscale CLI may be, most preferred first. On macOS
+ * (https://tailscale.com/kb/1065/macos-variants):
+ * - the Standalone app's "CLI integration" (Settings) installs a launcher at
+ *   /usr/local/bin/tailscale; Homebrew's open source variant installs /opt/homebrew/bin/tailscale
+ *   (or /usr/local/bin/tailscale on Intel Macs);
+ * - otherwise the CLI is the app's own executable, which acts as the CLI only when it is told to
+ *   (see tailscaleEnv).
+ * A launcher or Homebrew CLI therefore comes first. Orca started from the Dock has a PATH with
+ * neither directory, so these places are checked directly.
+ */
+export function tailscaleCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = {}): string[] {
+	if (platform === 'win32') {
+		const roots = [env.ProgramFiles, env.ProgramW6432, 'C:\\Program Files'].filter((r): r is string => !!r)
+		return roots.map((root) => win32.join(root, 'Tailscale', 'tailscale.exe'))
+	}
+	if (platform === 'darwin') {
+		return [
+			'/usr/local/bin/tailscale',
+			'/opt/homebrew/bin/tailscale',
+			MAC_APP_CLI,
+			...(env.HOME ? [posix.join(env.HOME, 'Applications', 'Tailscale.app', 'Contents', 'MacOS', 'Tailscale')] : [])
+		]
+	}
+	return ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale']
+}
+
+/**
+ * The configured path, else the first known install location that exists, else `tailscale` from
+ * PATH. On macOS a configured path to the app itself (…/Tailscale.app) means the CLI inside it.
+ */
 export function resolveTailscaleBinary(options: TailscaleBinaryOptions): string {
-	if (options.configured) {
-		return options.configured
+	const configured = options.configured.trim()
+	if (configured) {
+		if (options.platform === 'darwin' && /\.app\/*$/i.test(configured)) {
+			return posix.join(configured.replace(/\/+$/, ''), 'Contents', 'MacOS', 'Tailscale')
+		}
+		return configured
 	}
 	const exists = options.exists ?? existsSync
-	const env = options.env ?? {}
-	const candidates: string[] = []
-	if (options.platform === 'win32') {
-		for (const root of [env.ProgramFiles, env.ProgramW6432, 'C:\\Program Files']) {
-			if (root) {
-				candidates.push(win32.join(root, 'Tailscale', 'tailscale.exe'))
-			}
-		}
-	} else if (options.platform === 'darwin') {
-		candidates.push(
-			'/Applications/Tailscale.app/Contents/MacOS/Tailscale',
-			'/opt/homebrew/bin/tailscale',
-			'/usr/local/bin/tailscale'
-		)
-	} else {
-		candidates.push('/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale')
-	}
-	for (const candidate of candidates) {
+	for (const candidate of tailscaleCandidates(options.platform, options.env ?? {})) {
 		if (exists(candidate)) {
 			return candidate
 		}
 	}
 	return 'tailscale'
+}
+
+/** Directories a Tailscale CLI or its helpers may live in, added to PATH when missing. */
+const UNIX_PATH_DIRS = ['/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+const MAC_PATH_DIRS = ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+
+/**
+ * The environment to run the Tailscale CLI with: this process's own, plus what a GUI-launched
+ * Orca lacks. Started from the Dock, Orca (and so this worker) has a bare launchd environment:
+ * PATH without /usr/local/bin or Homebrew, and none of the shell variables (SHLVL, TERM,
+ * TERM_PROGRAM, PS1) that the macOS app's executable checks to decide whether to act as the CLI
+ * or start as the app. Without them it starts as the app, prints nothing and exits. Tailscale's
+ * documented fix for scripts is TAILSCALE_BE_CLI=1 (https://tailscale.com/kb/1080/cli); a
+ * launcher or Homebrew CLI ignores it. HOME, USER and LOGNAME are filled in if they are missing.
+ */
+export function tailscaleEnv(
+	base: NodeJS.ProcessEnv,
+	platform: NodeJS.Platform,
+	user: { home: string; name: string } | null = null
+): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...base }
+	if (platform === 'win32') {
+		return env
+	}
+	const path = (env.PATH ?? '').split(':').filter((dir) => dir.length > 0)
+	for (const dir of platform === 'darwin' ? MAC_PATH_DIRS : UNIX_PATH_DIRS) {
+		if (!path.includes(dir)) {
+			path.push(dir)
+		}
+	}
+	env.PATH = path.join(':')
+	if (user) {
+		env.HOME ||= user.home
+		env.USER ||= user.name
+		env.LOGNAME ||= user.name
+	}
+	if (platform === 'darwin') {
+		env.TAILSCALE_BE_CLI = '1'
+	}
+	return env
 }
 
 export type TailscaleClient = {
@@ -241,41 +303,114 @@ export type TailscaleClient = {
 export class TailscaleError extends Error {
 	/** `stopped`: the Tailscale service is not running on this machine. */
 	readonly kind: 'missing' | 'stopped' | 'failed'
-	constructor(kind: 'missing' | 'stopped' | 'failed', message: string) {
+	/** What was run and what came back, when the error comes from running the CLI. */
+	readonly diagnostics: TailscaleDiagnostics | null
+	constructor(kind: 'missing' | 'stopped' | 'failed', message: string, diagnostics: TailscaleDiagnostics | null = null) {
 		super(message)
 		this.kind = kind
+		this.diagnostics = diagnostics
 	}
 }
 
-export function createTailscaleClient(binary: string, run: CommandRunner, timeoutMs = 8000): TailscaleClient {
+/** Longest excerpt of each output stream kept for diagnostics. */
+const EXCERPT_CHARS = 300
+/** `status --json` lists every peer; a large tailnet prints megabytes. */
+const STATUS_MAX_BUFFER = 32 * 1024 * 1024
+
+/** The start of a command's output, on one line, with anything token-like redacted. */
+export function outputExcerpt(text: string, max = EXCERPT_CHARS): string {
+	return text.trim() ? safeMessage(text, max) : ''
+}
+
+/** What running `binary args` looked like, for the panel and the log. */
+export function diagnose(binary: string, args: readonly string[], res: CommandResult): TailscaleDiagnostics {
+	const errno = res.errno ?? null
+	return {
+		binary,
+		args: [...args],
+		exitCode: res.code,
+		signal: res.signal ?? null,
+		error: res.timedOut ? 'timed out' : errno === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'too much output' : errno,
+		stderr: outputExcerpt(res.stderr),
+		stdout: outputExcerpt(res.stdout)
+	}
+}
+
+/** "exit code 1", "ended by SIGKILL", "EACCES". */
+export function describeExit(d: Pick<TailscaleDiagnostics, 'exitCode' | 'signal' | 'error'>): string {
+	if (d.signal) {
+		return `ended by ${d.signal}`
+	}
+	if (d.exitCode !== null) {
+		return `exit code ${d.exitCode}`
+	}
+	return d.error ?? 'no exit code'
+}
+
+/** One line summing up diagnostics, for the log. */
+export function describeDiagnostics(d: TailscaleDiagnostics): string {
+	const parts = [`ran ${[d.binary, ...d.args].join(' ')}`, describeExit(d)]
+	if (d.error && d.error !== describeExit(d)) {
+		parts.push(d.error)
+	}
+	parts.push(d.stderr ? `stderr: ${d.stderr}` : 'no stderr')
+	parts.push(d.stdout ? `stdout: ${d.stdout}` : 'no stdout')
+	return parts.join('; ')
+}
+
+const STOPPED_RE = /not (appear to be )?running|failed to connect|connection refused|no such file|is tailscaled running/i
+
+export function createTailscaleClient(
+	binary: string,
+	run: CommandRunner,
+	options: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}
+): TailscaleClient {
+	const timeoutMs = options.timeoutMs ?? 8000
+	const env = options.env
+	const isPath = binary.includes('/') || binary.includes('\\')
 	return {
 		async status() {
-			const res = await run(binary, ['status', '--json'], { timeoutMs })
+			const args = ['status', '--json']
+			const res = await run(binary, args, { timeoutMs, maxBuffer: STATUS_MAX_BUFFER, ...(env ? { env } : {}) })
+			const diagnostics = diagnose(binary, args, res)
 			if (res.notFound) {
 				throw new TailscaleError(
 					'missing',
-					"The tailscale command was not found. Install Tailscale or set its path in this plugin's settings."
+					res.errno === 'EACCES'
+						? `${binary} cannot be run (permission denied). Set the Tailscale CLI path in this plugin's settings.`
+						: isPath
+							? `The tailscale command was not found at ${binary}. Install Tailscale or set its path in this plugin's settings.`
+							: "The tailscale command was not found. Install Tailscale or set its path in this plugin's settings.",
+					diagnostics
 				)
 			}
 			if (res.timedOut) {
-				throw new TailscaleError('failed', 'tailscale status timed out.')
+				throw new TailscaleError('failed', `tailscale status did not answer within ${Math.round(timeoutMs / 1000)} s.`, diagnostics)
+			}
+			if (diagnostics.error === 'too much output') {
+				throw new TailscaleError('failed', 'tailscale status printed more than this plugin reads (32 MB).', diagnostics)
 			}
 			// `status --json` prints JSON even when the backend is stopped (and may exit non-zero).
 			const json = parseJsonOutput(res.stdout)
 			if (!json) {
-				const detail = res.stderr.trim().split('\n')[0] ?? ''
-				if (/not (appear to be )?running|failed to connect|connection refused|no such file|is tailscaled running/i.test(res.stderr)) {
-					throw new TailscaleError('stopped', 'Tailscale is not running on this machine.')
+				if (STOPPED_RE.test(res.stderr)) {
+					throw new TailscaleError('stopped', 'Tailscale is not running on this machine.', diagnostics)
 				}
+				const said = diagnostics.stderr || diagnostics.stdout
+				const silentApp = !said && /\/Contents\/MacOS\/Tailscale$/.test(binary)
 				throw new TailscaleError(
 					'failed',
-					detail ? `tailscale status failed: ${detail}` : 'tailscale status failed.'
+					`tailscale status failed (${describeExit(diagnostics)}): ${said ? safeMessage(said, 160) : 'it printed nothing'}.` +
+						(silentApp
+							? ' The Tailscale app may have started as the app instead of its command line; installing the CLI from Tailscale\'s Settings (CLI integration), or setting the Tailscale CLI path, avoids that.'
+							: ''),
+					diagnostics
 				)
 			}
 			return parseStatus(json)
 		},
 		async whois(ip) {
-			const res = await run(binary, ['whois', '--json', ip], { timeoutMs })
+			const res = await run(binary, ['whois', '--json', ip], { timeoutMs, ...(env ? { env } : {}) })
 			if (!res.ok) {
 				return null
 			}

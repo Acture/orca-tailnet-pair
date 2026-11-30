@@ -11,6 +11,7 @@
 //   6. For each approved peer that runs this plugin and is not saved yet: ask its beacon for an
 //      access link and save it with `orca environment add`.
 // The peer does the same in its own scans, so both directions get paired.
+import { userInfo } from 'node:os'
 import type { JsonValue } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
@@ -29,7 +30,7 @@ import {
 	uniqueEnvironmentName,
 	type EnvMatch
 } from './environments.ts'
-import { runCommand } from './exec.ts'
+import { runCommand, type CommandRunner } from './exec.ts'
 import { isIPv4Literal, normalizeHost } from './net-util.ts'
 import {
 	createOrcaCli,
@@ -78,8 +79,10 @@ import {
 } from './state.ts'
 import {
 	createTailscaleClient,
+	describeDiagnostics,
 	resolveTailscaleBinary,
 	TailscaleError,
+	tailscaleEnv,
 	type TailnetNode,
 	type TailnetStatus,
 	type TailscaleClient,
@@ -132,7 +135,10 @@ export type WorkerDeps = {
 	execPath?: string
 	resourcesPath?: string
 	now?: () => number
-	tailscale?: (binary: string) => TailscaleClient
+	/** Tests: the Tailscale client for `binary`, given the environment the real one would run it with. */
+	tailscale?: (binary: string, env: NodeJS.ProcessEnv) => TailscaleClient
+	/** Tests: runs the CLIs (Tailscale and Orca) instead of real processes. */
+	run?: CommandRunner
 	orcaCli?: (binary: string) => OrcaCli
 	probeTcp?: typeof realProbeTcp
 	resolvesTo?: typeof realResolvesTo
@@ -205,7 +211,9 @@ function initialSnapshot(config: PluginConfig, inert: boolean): TailnetSnapshot 
 			message: inert ? 'Background scanning is off in this test run.' : 'Waiting for the first scan.',
 			selfName: null,
 			selfDnsName: null,
-			magicDns: false
+			magicDns: false,
+			cli: null,
+			diagnostics: null
 		},
 		orcaCli: { ok: null, message: 'Not checked yet.' },
 		beacon: { listening: false, port: config.beaconPort, addresses: [], message: 'Not listening yet.' },
@@ -233,6 +241,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 		const fetchHello = deps.fetchHello ?? realFetchHello
 		const requestLink = deps.requestLink ?? realRequestLink
 		const startBeacon = deps.startBeacon ?? realStartBeacon
+		const run = deps.run ?? runCommand
 
 		let disposed = false
 		let config: PluginConfig = parseConfig({})
@@ -283,19 +292,19 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 
 		// ---- helpers -----------------------------------------------------------------------
 
-		const log = (message: string): void => {
-			orca.log(safeMessage(message, 500))
+		const log = (message: string, max = 500): void => {
+			orca.log(safeMessage(message, max))
 		}
 
 		/** Log `message` under `key` only when it differs from the last one logged there. */
-		const logChange = (key: string, message: string | null): void => {
+		const logChange = (key: string, message: string | null, max = 500): void => {
 			if (message === null) {
 				logged.delete(key)
 				return
 			}
 			if (logged.get(key) !== message) {
 				logged.set(key, message)
-				log(message)
+				log(message, max)
 			}
 		}
 
@@ -313,10 +322,25 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 			})
 		}
 
+		/** This user's home and name, for a worker environment that lacks HOME or USER. */
+		const currentUser = (): { home: string; name: string } | null => {
+			try {
+				const info = userInfo()
+				return info.homedir && info.username ? { home: info.homedir, name: info.username } : null
+			} catch {
+				return null
+			}
+		}
+
 		const tailscale = (): TailscaleClient => {
 			const binary = resolveTailscaleBinary({ configured: config.tailscalePath, platform, env })
 			if (!tailscaleClient || tailscaleClient.binary !== binary) {
-				tailscaleClient = { binary, client: deps.tailscale?.(binary) ?? createTailscaleClient(binary, runCommand) }
+				const childEnv = tailscaleEnv(env, platform, currentUser())
+				tailscaleClient = {
+					binary,
+					client: deps.tailscale?.(binary, childEnv) ?? createTailscaleClient(binary, run, { env: childEnv })
+				}
+				logChange('tailscale-cli', `using the Tailscale CLI at ${binary}`)
 			}
 			return tailscaleClient.client
 		}
@@ -330,7 +354,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 				resourcesPath: deps.resourcesPath ?? process.resourcesPath
 			})
 			if (!orcaClient || orcaClient.binary !== binary) {
-				orcaClient = { binary, client: deps.orcaCli?.(binary) ?? createOrcaCli(binary, runCommand, env) }
+				orcaClient = { binary, client: deps.orcaCli?.(binary) ?? createOrcaCli(binary, run, env) }
 			}
 			return orcaClient.client
 		}
@@ -1092,16 +1116,20 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 		// ---- the scan ----------------------------------------------------------------------
 
 		const applyTailscaleError = (error: unknown): void => {
-			const message = error instanceof Error ? safeMessage(error.message) : 'tailscale failed.'
+			const message = error instanceof Error ? safeMessage(error.message, 400) : 'tailscale failed.'
 			const kind = error instanceof TailscaleError ? error.kind : 'failed'
+			const diagnostics = error instanceof TailscaleError ? error.diagnostics : null
 			tsState = {
 				state: kind === 'missing' ? 'missing' : kind === 'stopped' ? 'stopped' : 'error',
 				message,
 				selfName: null,
 				selfDnsName: null,
-				magicDns: false
+				magicDns: false,
+				cli: tailscaleClient?.binary ?? null,
+				diagnostics
 			}
-			logChange('tailscale', `tailscale: ${message}`)
+			// Which binary ran, how it ended and what it printed, so a failure can be diagnosed.
+			logChange('tailscale', `tailscale: ${message}${diagnostics ? ` (${describeDiagnostics(diagnostics)})` : ''}`, 1200)
 		}
 
 		const applyStatus = (st: TailnetStatus): void => {
@@ -1117,7 +1145,9 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 						: `Tailscale is ${st.backendState.toLowerCase()} on this machine.`,
 				selfName: st.self?.name ?? null,
 				selfDnsName: st.self?.dnsName ?? null,
-				magicDns: st.magicDnsEnabled
+				magicDns: st.magicDnsEnabled,
+				cli: tailscaleClient?.binary ?? null,
+				diagnostics: null
 			}
 			logChange('tailscale', st.running ? null : `tailscale: ${tsState.message}`)
 		}
@@ -1135,7 +1165,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 				if (!config.enabled) {
 					await closeBeacon('Turned off in settings.')
 					probes = new Map()
-					tsState = { ...tsState, state: 'unknown', message: 'Turned off in settings.' }
+					tsState = { ...tsState, state: 'unknown', message: 'Turned off in settings.', diagnostics: null }
 					return
 				}
 				let st: TailnetStatus

@@ -114,9 +114,28 @@ export const PEERS: PeerView[] = [
 	})
 ]
 
+/** A Tailscale CLI that failed, as the worker reports it (the macOS app started as the app). */
+export const TAILSCALE_FAILED: TailnetSnapshot['tailscale'] = {
+	state: 'error',
+	message: 'tailscale status failed (exit code 0): it printed nothing.',
+	selfName: null,
+	selfDnsName: null,
+	magicDns: false,
+	cli: '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+	diagnostics: {
+		binary: '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+		args: ['status', '--json'],
+		exitCode: 0,
+		signal: null,
+		error: null,
+		stderr: '',
+		stdout: ''
+	}
+}
+
 export function snapshotWith(peers: PeerView[], overrides: Partial<TailnetSnapshot> = {}): TailnetSnapshot {
 	return {
-		version: '0.0.1',
+		version: '0.0.2',
 		enabled: true,
 		scanning: false,
 		scannedAt: NOW,
@@ -125,7 +144,9 @@ export function snapshotWith(peers: PeerView[], overrides: Partial<TailnetSnapsh
 			message: 'Connected as host-a.',
 			selfName: 'host-a',
 			selfDnsName: 'host-a.tail0000.ts.net',
-			magicDns: true
+			magicDns: true,
+			cli: '/usr/local/bin/tailscale',
+			diagnostics: null
 		},
 		orcaCli: { ok: true, message: 'Using orca.' },
 		beacon: { listening: true, port: 6767, addresses: ['100.64.0.1'], message: 'Listening on port 6767.' },

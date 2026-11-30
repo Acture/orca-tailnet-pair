@@ -2,7 +2,7 @@
 	"manifestVersion": 2,
 	"id": "tailnet-pair",
 	"name": "Tailnet Pair",
-	"version": "0.0.1",
+	"version": "0.0.2",
 	"description": "Finds the Orca machines on your Tailscale tailnet and pairs them with each other in both directions, after a one-time approval on each machine.",
 	"license": "MIT",
 	"engines": {
@@ -143,7 +143,7 @@
 			{
 				"key": "tailscalePath",
 				"title": "Tailscale CLI path",
-				"description": "Leave empty to find the tailscale command automatically.",
+				"description": "Leave empty to find the tailscale command automatically. On macOS, a path to Tailscale.app means the CLI inside it.",
 				"type": "string",
 				"default": "",
 				"maxLength": 1024

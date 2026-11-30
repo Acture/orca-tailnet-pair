@@ -13,6 +13,13 @@ export type CommandResult = {
 	timedOut: boolean
 	/** The executable does not exist (ENOENT) or cannot be run (EACCES). */
 	notFound: boolean
+	/**
+	 * Node's error code when the command could not be run or read, such as ENOENT, EACCES or
+	 * ERR_CHILD_PROCESS_STDIO_MAXBUFFER; null otherwise. Set by runCommand; fakes may leave it out.
+	 */
+	errno?: string | null
+	/** The signal that ended the command (a timeout sends SIGTERM); null otherwise. */
+	signal?: string | null
 }
 
 export type CommandOptions = {
@@ -42,7 +49,7 @@ export const runCommand: CommandRunner = (file, args, options) =>
 				},
 				(error, stdout, stderr) => {
 					if (!error) {
-						resolve({ ok: true, code: 0, stdout, stderr, timedOut: false, notFound: false })
+						resolve({ ok: true, code: 0, stdout, stderr, timedOut: false, notFound: false, errno: null, signal: null })
 						return
 					}
 					const errno = typeof error.code === 'string' ? error.code : null
@@ -52,13 +59,25 @@ export const runCommand: CommandRunner = (file, args, options) =>
 						stdout: stdout ?? '',
 						stderr: stderr ?? '',
 						timedOut: error.killed === true && errno === null,
-						notFound: errno === 'ENOENT' || errno === 'EACCES' || errno === 'ENOTDIR'
+						notFound: errno === 'ENOENT' || errno === 'EACCES' || errno === 'ENOTDIR',
+						errno,
+						signal: typeof error.signal === 'string' ? error.signal : null
 					})
 				}
 			)
-		} catch {
+		} catch (error) {
 			// execFile throws synchronously for some invalid arguments; never echo them.
-			resolve({ ok: false, code: null, stdout: '', stderr: '', timedOut: false, notFound: true })
+			const errno = (error as { code?: unknown } | null)?.code
+			resolve({
+				ok: false,
+				code: null,
+				stdout: '',
+				stderr: '',
+				timedOut: false,
+				notFound: true,
+				errno: typeof errno === 'string' ? errno : 'ERR_INVALID_ARG_VALUE',
+				signal: null
+			})
 		}
 	})
 

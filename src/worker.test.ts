@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { settings, type JsonValue } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
 import { createBeaconHandler, MINT_MIN_INTERVAL_MS, type BeaconCaller, type BeaconListener } from './beacon.ts'
+import type { CommandRunner } from './exec.ts'
 import { OrcaCliError } from './orca-cli.ts'
 import { httpJson, requestLink as realRequestLink, type HelloResult, type LinkResult } from './probe.ts'
 import { BEACON_PROTOCOL, type TailnetSnapshot } from './protocol.ts'
@@ -11,6 +12,7 @@ import type { TailnetNode, TailnetStatus } from './tailscale.ts'
 import {
 	FAKE_TOKEN,
 	fakeLink,
+	fixture,
 	fakeOrca,
 	fakeTailscale,
 	fixtureStatus,
@@ -45,6 +47,8 @@ type Harness = {
 	clock: { now: number }
 	/** Every wait the worker asked for before asking a busy or rate-limiting peer again. */
 	delays: number[]
+	/** Each Tailscale client the worker made: the binary and the environment it would run it with. */
+	tailscaleClients: { binary: string; env: NodeJS.ProcessEnv }[]
 	/** Ports of the real listeners, in bind order (realBeacon only). */
 	beaconPort: () => number
 	/**
@@ -57,7 +61,8 @@ type Harness = {
 }
 
 type Options = {
-	status?: TailnetStatus
+	/** What `tailscale status` gives, or the error it throws. */
+	status?: TailnetStatus | Error
 	cli?: FakeOrca
 	hello?: (ip: string) => HelloResult
 	link?: (ip: string, address: string) => LinkResult | Promise<LinkResult>
@@ -77,6 +82,12 @@ type Options = {
 	delay?: (ms: number) => Promise<void>
 	/** Whether MagicDNS names resolve here, asked on every probe (default: yes). */
 	resolves?: () => boolean
+	/** The platform the worker believes it runs on (default linux). */
+	platform?: NodeJS.Platform
+	/** The worker's environment (default empty). */
+	env?: NodeJS.ProcessEnv
+	/** Run the real Tailscale client on this runner instead of using the fake client. */
+	tailscaleRun?: CommandRunner
 }
 
 async function harness(options: Options = {}): Promise<Harness> {
@@ -87,6 +98,7 @@ async function harness(options: Options = {}): Promise<Harness> {
 	const waiters: { count: number; resolve: (s: TailnetSnapshot) => void }[] = []
 	const clock = options.clock ?? { now: 1_795_000_000_000 }
 	const delays: number[] = []
+	const tailscaleClients: Harness['tailscaleClients'] = []
 	const ports: number[] = []
 	const starts: string[] = []
 	let open = 0
@@ -96,11 +108,17 @@ async function harness(options: Options = {}): Promise<Harness> {
 		inert: false,
 		disableTimers: options.intervalMs === undefined,
 		intervalMs: options.intervalMs,
-		platform: 'linux',
-		env: {},
+		platform: options.platform ?? 'linux',
+		env: options.env ?? {},
 		execPath: '/usr/bin/node',
 		now: () => clock.now,
-		tailscale: () => ts,
+		tailscale: options.tailscaleRun
+			? undefined
+			: (binary, env) => {
+					tailscaleClients.push({ binary, env })
+					return ts
+				},
+		run: options.tailscaleRun,
 		orcaCli: () => cli,
 		probeTcp: async (host) => {
 			calls.tcp.push(host)
@@ -218,6 +236,7 @@ async function harness(options: Options = {}): Promise<Harness> {
 		waitFor,
 		clock,
 		delays,
+		tailscaleClients,
 		beaconPort: () => ports[0] ?? 0,
 		beacon: {
 			starts,
@@ -1346,6 +1365,93 @@ test('Ignore while a repair waits for its link removes nothing (finding 3)', asy
 		assert.deepEqual(h.cli.calls.filter((c) => c.op === 'rm'), [])
 		assert.equal(h.cli.calls.filter((c) => c.op === 'add').length, 0)
 		assert.equal(peer(done, 'host-b').status, 'ignored')
+	} finally {
+		await h.worker.deactivate()
+	}
+})
+
+// ---- the Tailscale CLI: diagnostics and macOS --------------------------------------------------
+
+test('a failed tailscale status shows the binary, how it ended and its output, in the panel state and the log', async () => {
+	const { TailscaleError } = await import('./tailscale.ts')
+	const diagnostics = {
+		binary: '/usr/local/bin/tailscale',
+		args: ['status', '--json'],
+		exitCode: 1,
+		signal: null,
+		error: null,
+		stderr: 'backend error: something went wrong',
+		stdout: ''
+	}
+	const h = await harness({
+		status: new TailscaleError('failed', 'tailscale status failed (exit code 1): backend error: something went wrong.', diagnostics)
+	})
+	try {
+		const snap = await h.waitFor(1)
+		assert.equal(snap.tailscale.state, 'error')
+		assert.equal(snap.tailscale.message, 'tailscale status failed (exit code 1): backend error: something went wrong.')
+		assert.deepEqual(snap.tailscale.diagnostics, diagnostics)
+		const logs = JSON.stringify(h.worker.logs)
+		assert.ok(
+			logs.includes(
+				'ran /usr/local/bin/tailscale status --json; exit code 1; stderr: backend error: something went wrong; no stdout'
+			),
+			logs
+		)
+
+		// Once it works again, the diagnostics are gone.
+		h.ts.statusValue = status
+		await h.worker.request('tailnet.scan')
+		const fixed = await h.waitFor(2)
+		assert.equal(fixed.tailscale.state, 'running')
+		assert.equal(fixed.tailscale.diagnostics, null)
+	} finally {
+		await h.worker.deactivate()
+	}
+})
+
+test('on macOS the worker runs the Tailscale CLI as the CLI, with /usr/local/bin and Homebrew on PATH', async () => {
+	// Orca started from the Dock: launchd's PATH and none of a shell's variables.
+	const h = await harness({ platform: 'darwin', env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/Users/someone' } })
+	try {
+		const snap = await h.waitFor(1)
+		const made = h.tailscaleClients[0]
+		assert.ok(made, 'a Tailscale client was made')
+		assert.equal(made.env.TAILSCALE_BE_CLI, '1')
+		assert.deepEqual(made.env.PATH?.split(':'), ['/usr/bin', '/bin', '/usr/sbin', '/sbin', '/usr/local/bin', '/opt/homebrew/bin'])
+		assert.equal(made.env.HOME, '/Users/someone')
+		assert.equal(snap.tailscale.cli, made.binary)
+		assert.ok(JSON.stringify(h.worker.logs).includes(`using the Tailscale CLI at ${made.binary}`))
+	} finally {
+		await h.worker.deactivate()
+	}
+})
+
+test('on macOS, a worker started from the Dock reads tailscale status from the app as its CLI', async () => {
+	const ran: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv | undefined }[] = []
+	// Like the app's executable: the CLI only when its environment says so; else it starts as the
+	// app, prints nothing and exits 0 (what 0.0.1 hit).
+	const macApp: CommandRunner = async (file, args, options) => {
+		ran.push({ file, args, env: options.env })
+		const e = options.env ?? {}
+		const cli = e.TAILSCALE_BE_CLI === '1' || ['SHLVL', 'TERM', 'TERM_PROGRAM', 'PS1'].some((k) => e[k])
+		const stdout = cli && args[0] === 'status' ? JSON.stringify(fixture('tailscale-status.json')) : ''
+		return { ok: true, code: 0, stdout, stderr: '', timedOut: false, notFound: false, errno: null, signal: null }
+	}
+	const h = await harness({
+		platform: 'darwin',
+		env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/Users/someone' },
+		settings: { tailscalePath: '/Applications/Tailscale.app' },
+		tailscaleRun: macApp
+	})
+	try {
+		const snap = await h.waitFor(1)
+		assert.equal(snap.tailscale.state, 'running', snap.tailscale.message)
+		assert.equal(snap.tailscale.cli, '/Applications/Tailscale.app/Contents/MacOS/Tailscale')
+		assert.equal(ran[0].file, '/Applications/Tailscale.app/Contents/MacOS/Tailscale')
+		assert.deepEqual(ran[0].args, ['status', '--json'])
+		assert.equal(ran[0].env?.TAILSCALE_BE_CLI, '1')
+		assert.equal(peer(snap, 'host-b').status, 'needs-approval')
 	} finally {
 		await h.worker.deactivate()
 	}

@@ -24,6 +24,11 @@ Tailscale IP does not break a pairing.
 - Orca 1.4.248 or newer (desktop app) on every machine you want to pair.
 - Tailscale running on each machine, with its normal network interface (not userspace
   networking). MagicDNS is recommended. Without it, peers are saved by their Tailscale IP.
+- The Tailscale CLI, which Tailnet Pair finds by itself. On macOS it uses, in this order: the
+  launcher the Standalone app installs at `/usr/local/bin/tailscale` (Tailscale → Settings → CLI
+  integration), Homebrew's `/opt/homebrew/bin/tailscale`, or the CLI inside
+  `/Applications/Tailscale.app`. It runs that one with `TAILSCALE_BE_CLI=1`, because Orca started
+  from the Dock lacks the shell variables the app checks to act as the CLI rather than as the app.
 - Tailnet Pair installed and enabled on each machine. A machine that runs Orca without it shows up
   as **Plugin missing**: it can still be paired by hand, but not automatically.
 - Your Tailscale access rules must let your machines reach each other on the pairing port (6767 by
@@ -204,11 +209,20 @@ changes. Repair can move it to the MagicDNS name, with the same caveat.
 | Probe timeout (milliseconds) | 1500 | How long each probe waits (200 to 10000). |
 | Prefer MagicDNS names | on | Save peers by MagicDNS name when it resolves here, else by IP. |
 | Notifications | on | Notify on pairing requests, completed pairings and stale addresses. |
-| Tailscale CLI path | empty | Path to `tailscale`, if it is not found automatically. |
+| Tailscale CLI path | empty | Path to `tailscale`, if it is not found automatically. On macOS, a path to `Tailscale.app` means the CLI inside it. |
 | Orca CLI path | empty | Path to `orca`, if the one shipped with Orca is not found. |
 
 ## Troubleshooting
 
+- **Tailscale is not available**: the panel shows the command Tailnet Pair ran, how it ended (exit
+  code or signal) and the start of what it printed, with anything that looks like a key or token
+  removed. The plugin log has the same line. Common causes:
+  - *not found*: Tailscale is not installed where Tailnet Pair looks, or Orca's PATH misses it.
+    Set *Tailscale CLI path*.
+  - *exit code 0, it printed nothing*, on macOS: the Tailscale app started as the app rather than
+    its CLI. Install the CLI from Tailscale → Settings → CLI integration, or set *Tailscale CLI
+    path* to `/usr/local/bin/tailscale`.
+  - *permission denied*: the configured path is not an executable you may run.
 - **Plugin missing**: Orca answers there but Tailnet Pair does not. Install it on that machine,
   and check the pairing port matches.
 - **Waiting for peer**: this machine approved the peer; open Tailnet Pair on the peer and press

@@ -1,6 +1,6 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel.tsx'
-import { PEERS, SAMPLE, snapshotWith } from './panel-fixtures.ts'
+import { PEERS, SAMPLE, snapshotWith, TAILSCALE_FAILED } from './panel-fixtures.ts'
 import type { PeerView, TailnetSnapshot } from './protocol.ts'
 
 function hostWith(state: TailnetSnapshot, record: { name: string; input: unknown }[] = []) {
@@ -158,6 +158,37 @@ test('a repair that stopped stays under the peers that need you, with its reason
 	}
 })
 
+test('a failed Tailscale CLI shows the command, how it ended and what it printed', async () => {
+	const silent = TAILSCALE_FAILED.diagnostics
+	assert.ok(silent)
+	assert.deepEqual(panel.diagnosticItems(silent), [
+		{ label: 'Command', value: '/Applications/Tailscale.app/Contents/MacOS/Tailscale status --json', code: true },
+		{ label: 'Result', value: 'exit code 0' },
+		{ label: 'Output', value: 'none' }
+	])
+	assert.deepEqual(
+		panel.diagnosticItems({ ...silent, exitCode: null, signal: 'SIGTERM', error: 'timed out', stderr: 'slow', stdout: '{"a":' }),
+		[
+			{ label: 'Command', value: '/Applications/Tailscale.app/Contents/MacOS/Tailscale status --json', code: true },
+			{ label: 'Result', value: 'ended by SIGTERM, timed out' },
+			{ label: 'Error output', value: 'slow', code: true },
+			{ label: 'Output', value: '{"a":', code: true }
+		]
+	)
+
+	const view = await mount(panel, { host: hostWith(snapshotWith([], { tailscale: TAILSCALE_FAILED })) })
+	try {
+		assert.ok(view.find({ label: 'Tailscale is not available' }))
+		assert.ok(view.find({ text: /it printed nothing/ }))
+		assert.ok(view.find({ text: /Contents\/MacOS\/Tailscale status --json/ }))
+		assert.ok(view.find({ text: /exit code 0/ }))
+		assert.deepEqual(view.errors, [])
+		assert.deepEqual(view.warnings, [])
+	} finally {
+		await view.unmount()
+	}
+})
+
 test('worker posts replace the state', async () => {
 	const view = await mount(panel, { host: hostWith(SAMPLE) })
 	try {
@@ -170,7 +201,15 @@ test('worker posts replace the state', async () => {
 
 test('explains when Tailscale or the orca CLI is unavailable, or pairing is off', async () => {
 	const stopped = snapshotWith([], {
-		tailscale: { state: 'stopped', message: 'Tailscale is stopped on this machine.', selfName: null, selfDnsName: null, magicDns: false }
+		tailscale: {
+			state: 'stopped',
+			message: 'Tailscale is stopped on this machine.',
+			selfName: null,
+			selfDnsName: null,
+			magicDns: false,
+			cli: '/usr/local/bin/tailscale',
+			diagnostics: null
+		}
 	})
 	let view = await mount(panel, { host: hostWith(stopped) })
 	assert.ok(view.find({ label: 'Tailscale is not connected' }))
