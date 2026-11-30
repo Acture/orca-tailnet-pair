@@ -109,6 +109,14 @@ export function classifyMembership(raw: Record<string, unknown>, dnsName: string
 	return label.length > 0 && !label.includes('.') ? 'member' : 'unknown'
 }
 
+/**
+ * A phone, tablet or TV: Tailscale reports their OS as iOS (iPads too), android or tvOS. Orca
+ * does not run there, so they are left out unless the Include phones and TVs setting is on.
+ */
+export function isMobileNode(node: Pick<TailnetNode, 'os'>): boolean {
+	return node.os !== null && /^(ios|ipados|android|tvos)$/i.test(node.os)
+}
+
 export function parseNode(raw: unknown, suffix: string | null = null): TailnetNode | null {
 	const r = asRecord(raw)
 	if (!r) {

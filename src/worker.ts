@@ -81,6 +81,7 @@ import {
 	createTailscaleClient,
 	describeDiagnostics,
 	resolveTailscaleBinary,
+	isMobileNode,
 	TailscaleError,
 	tailscaleEnv,
 	type TailnetNode,
@@ -97,6 +98,8 @@ const STATUS_FRESH_MS = 30_000
 /** Safe to cache: identify() also checks the address against a status at most 30 s old. */
 const WHOIS_CACHE_MS = 5 * 60 * 1000
 const PERSIST_DELAY_MS = 500
+/** Open panels get the finished scan at least this often, so "Last scan" stays current. */
+const SCAN_POST_REFRESH_MS = 2 * 60 * 1000
 const PEER_SCAN_DELAY_MS = 2_000
 const PROBE_CONCURRENCY = 6
 /** `tailscale whois` processes the beacon may run at once (lookups per address are shared). */
@@ -274,6 +277,9 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 		let scanning = false
 		let scannedAt: number | null = null
 		let lastPostedKey: string | null = null
+		let lastPostedAt = 0
+		/** Whether a snapshot went to the panels while the current scan ran. */
+		let postedDuringScan = false
 		let lastBarKey: string | null = null
 		let intervalHandle: ReturnType<typeof setInterval> | null = null
 		let intervalMs = 0
@@ -470,6 +476,8 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 			const key = snapshotKey(snapshot)
 			if (force || key !== lastPostedKey) {
 				lastPostedKey = key
+				lastPostedAt = now()
+				postedDuringScan = true
 				orca.panels.post('tailnet.changed', snapshot)
 			}
 			const bar = statusBarProps(snapshot)
@@ -560,6 +568,9 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 		/** Pairing is on and this activation is still the live one. */
 		const isActive = (): boolean => !disposed && config.enabled
 
+		/** Phones and TVs are left out (never probed, listed or answered) unless the person asks for them. */
+		const shown = (node: TailnetNode): boolean => config.includeMobileNodes || !isMobileNode(node)
+
 		const evaluateCaller = (node: TailnetNode, st: TailnetStatus): BeaconCaller => {
 			const trust = decideTrust(node, st.self, config)
 			const match = matches.get(node.id)
@@ -579,7 +590,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 				return null
 			}
 			const node = status.peers.find((p) => p.id === nodeId)
-			return node ? evaluateCaller(node, status) : null
+			return node && shown(node) ? evaluateCaller(node, status) : null
 		}
 
 		/** Whether outbound work for a peer (saving or removing its environment) may still go ahead. */
@@ -667,7 +678,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 			const who = await whois(remoteIp)
 			const node = who ? st.peers.find((p) => p.id === who.nodeId) : byIp
 			// Both sources must agree on who owns the address.
-			if (!node || (byIp && byIp.id !== node.id) || !isActive()) {
+			if (!node || (byIp && byIp.id !== node.id) || !shown(node) || !isActive()) {
 				return null
 			}
 			return evaluateCaller(node, st)
@@ -1157,7 +1168,10 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 			if (disposed) {
 				return
 			}
-			scanning = true
+			// Only a scan the person asked for shows as one in progress. A background scan that posts a
+			// change midway would otherwise leave the panel on "Scanning…", its Scan now disabled.
+			scanning = force
+			postedDuringScan = false
 			if (force) {
 				rebuild()
 			}
@@ -1190,10 +1204,11 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 				// Address history only for peers that matter here, and none for machines that left.
 				const tracked = st.peers.filter(
 					(p) =>
-						decideTrust(p, st.self, config).trusted ||
-						!!state.approved[p.id] ||
-						!!state.pairings[p.id] ||
-						!!state.knownAs[p.id]
+						shown(p) &&
+						(decideTrust(p, st.self, config).trusted ||
+							!!state.approved[p.id] ||
+							!!state.pairings[p.id] ||
+							!!state.knownAs[p.id])
 				)
 				const present = new Set(st.peers.map((p) => p.id))
 				setState(dropExpiredRequests(rememberAddresses(state, tracked, present), now()))
@@ -1203,7 +1218,7 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 
 				const self = st.self
 				const targets = st.peers.filter(
-					(p) => p.online && !state.ignored[p.id] && decideTrust(p, self, config).trusted
+					(p) => p.online && !state.ignored[p.id] && shown(p) && decideTrust(p, self, config).trusted
 				)
 				const next = new Map<string, ProbeInfo>()
 				await mapLimit(targets, PROBE_CONCURRENCY, async (peer) => {
@@ -1252,7 +1267,9 @@ export function createWorkerActivator(deps: WorkerDeps = {}): (orca: OrcaWorkerA
 				scanning = false
 				scannedAt = now()
 				if (!disposed) {
-					rebuild(force)
+					// A snapshot posted midway carries the previous scan's time: post the finished one too,
+					// and refresh "Last scan" now and then when nothing changed.
+					rebuild(force || postedDuringScan || now() - lastPostedAt >= SCAN_POST_REFRESH_MS)
 					deps.onSettled?.(snapshot)
 				}
 			}

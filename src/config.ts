@@ -18,6 +18,8 @@ export type PluginConfig = {
 	allowedTags: string[]
 	allowedPeers: PeerSelector[]
 	allowSharedNodes: boolean
+	/** List and probe phones and TVs (Tailscale OS iOS, Android, tvOS); off by default. */
+	includeMobileNodes: boolean
 	orcaPort: number
 	beaconPort: number
 	scanIntervalSeconds: number
@@ -35,6 +37,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
 	allowedTags: [],
 	allowedPeers: [],
 	allowSharedNodes: false,
+	includeMobileNodes: false,
 	orcaPort: 6768,
 	beaconPort: 6767,
 	scanIntervalSeconds: 60,
@@ -128,6 +131,7 @@ export function parseConfig(raw: Record<string, unknown> | null | undefined): Pl
 		allowedTags: parseTags(r.allowedTags),
 		allowedPeers: parseSelectors(r.allowedPeers),
 		allowSharedNodes: bool(r.allowSharedNodes, d.allowSharedNodes),
+		includeMobileNodes: bool(r.includeMobileNodes, d.includeMobileNodes),
 		orcaPort: int(r.orcaPort, d.orcaPort, 1, 65535),
 		beaconPort: int(r.beaconPort, d.beaconPort, 1024, 65535),
 		scanIntervalSeconds: int(r.scanIntervalSeconds, d.scanIntervalSeconds, 15, 3600),

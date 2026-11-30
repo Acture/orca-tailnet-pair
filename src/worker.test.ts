@@ -890,8 +890,12 @@ test('a peer this machine already saved can be approved to pair back, without a 
 	const h = await harness({ cli: fakeOrca([saved]), realBeacon: true })
 	try {
 		const first = await h.waitFor(1)
-		assert.equal(peer(first, 'host-b').status, 'paired')
-		assert.equal(peer(first, 'host-b').canApprove, true)
+		// host-b reports it has not saved this machine, so approval is asked for here already,
+		// before host-b asks (it asks only once it approved this machine).
+		const oneWay = peer(first, 'host-b')
+		assert.equal(oneWay.status, 'needs-approval')
+		assert.match(oneWay.message, /host-b has not saved this machine/)
+		assert.equal(oneWay.canApprove, true)
 		h.ts.whoisValues.set('127.0.0.1', { nodeId: B.id, userId: B.userId, tags: [] })
 		const port = h.beaconPort()
 		const body = { protocol: BEACON_PROTOCOL, address: 'host-a.tail0000.ts.net' }
@@ -902,6 +906,7 @@ test('a peer this machine already saved can be approved to pair back, without a 
 		const asked = h.worker.posts[h.worker.posts.length - 1].payload as TailnetSnapshot
 		const b = peer(asked, 'host-b')
 		assert.equal(b.status, 'needs-approval')
+		assert.match(b.message, /asked to pair with this machine too/)
 		assert.equal(b.canApprove, true)
 		assert.equal(b.environment?.id, 'env-b')
 
@@ -1452,6 +1457,94 @@ test('on macOS, a worker started from the Dock reads tailscale status from the a
 		assert.deepEqual(ran[0].args, ['status', '--json'])
 		assert.equal(ran[0].env?.TAILSCALE_BE_CLI, '1')
 		assert.equal(peer(snap, 'host-b').status, 'needs-approval')
+	} finally {
+		await h.worker.deactivate()
+	}
+})
+
+// ---- 0.0.3: phones and TVs, and what the panel shows while scanning ---------------------------
+
+const PHONES = ['100.64.0.9', '100.64.0.10', '100.64.0.11']
+
+test('phones and TVs are neither probed, listed nor answered unless Include phones and TVs is on', async () => {
+	const h = await harness({ realBeacon: true, settings: { autoApprove: true } })
+	try {
+		const snap = await h.waitFor(1)
+		assert.deepEqual(h.calls.hello.filter((ip) => PHONES.includes(ip)), [], 'not probed')
+		assert.deepEqual(
+			snap.peers.filter((p) => ['phone-a', 'tablet-a', 'tv-a'].includes(p.name)),
+			[],
+			'not listed'
+		)
+		// A phone that calls the pairing port is refused like any unknown machine.
+		h.ts.whoisValues.set('127.0.0.1', { nodeId: 'nM100000001CNTRL', userId: 1001, tags: [] })
+		const answer = await httpJson('127.0.0.1', h.beaconPort(), 'GET', '/v1/hello', undefined, 2000)
+		assert.equal(answer.status, 403)
+		assert.deepEqual(h.cli.mintedFor, [])
+	} finally {
+		await h.worker.deactivate()
+	}
+
+	const shown = await harness({ settings: { includeMobileNodes: true } })
+	try {
+		const snap = await shown.waitFor(1)
+		assert.deepEqual(shown.calls.hello.filter((ip) => PHONES.includes(ip)).sort(), [...PHONES].sort())
+		assert.deepEqual(
+			snap.peers
+				.filter((p) => ['phone-a', 'tablet-a', 'tv-a'].includes(p.name))
+				.map((p) => p.name)
+				.sort(),
+			['phone-a', 'tablet-a', 'tv-a']
+		)
+	} finally {
+		await shown.worker.deactivate()
+	}
+})
+
+/** The snapshot the panel last received. */
+const lastPost = (h: Harness) => h.worker.posts[h.worker.posts.length - 1].payload as TailnetSnapshot
+
+test('a background scan that posts a change midway leaves the panel on the finished scan, not on Scanning…', async () => {
+	let pluginThere = false
+	const h = await harness({ intervalMs: 40, hello: () => (pluginThere ? helloOk(false, true) : { kind: 'absent' }) })
+	try {
+		await h.waitFor(2)
+		// host-b's plugin starts answering: the next background scan has news midway.
+		h.clock.now += 1_000
+		pluginThere = true
+		const seen = h.settled.length
+		const postsBefore = h.worker.posts.length
+		await h.waitFor(seen + 2)
+		await settle()
+		const shown = lastPost(h)
+		assert.equal(peer(shown, 'host-b').pluginVersion, '0.0.1', 'the change reached the panel')
+		assert.deepEqual(
+			h.worker.posts.slice(postsBefore).map((p) => (p.payload as TailnetSnapshot).scanning),
+			h.worker.posts.slice(postsBefore).map(() => false),
+			'a background scan never shows as one in progress, not even midway'
+		)
+		assert.equal(shown.scannedAt, h.clock.now, 'and the panel has the time of the scan that found it')
+	} finally {
+		await h.worker.deactivate()
+	}
+})
+
+test('"Last scan" in an open panel is refreshed every few minutes even when nothing changes', async () => {
+	const h = await harness({ intervalMs: 40 })
+	try {
+		await h.waitFor(3)
+		await settle()
+		const posts = h.worker.posts.length
+		const seen = h.settled.length
+		await h.waitFor(seen + 3)
+		assert.equal(h.worker.posts.length, posts, 'nothing new: nothing posted')
+
+		h.clock.now += 2 * 60 * 1000
+		await h.waitFor(h.settled.length + 2)
+		await settle()
+		assert.ok(h.worker.posts.length > posts, 'two minutes on, the finished scan is posted')
+		assert.equal(lastPost(h).scannedAt, h.clock.now)
+		assert.equal(lastPost(h).scanning, false)
 	} finally {
 		await h.worker.deactivate()
 	}

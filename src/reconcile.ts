@@ -5,7 +5,7 @@ import type { EnvMatch } from './environments.ts'
 import type { HelloResult } from './probe.ts'
 import type { PeerStatus, PeerView, TailnetSnapshot } from './protocol.ts'
 import type { PersistedState } from './state.ts'
-import type { TailnetNode, TailnetStatus } from './tailscale.ts'
+import { isMobileNode, type TailnetNode, type TailnetStatus } from './tailscale.ts'
 import { decideTrust } from './trust.ts'
 
 export type ProbeInfo = {
@@ -118,6 +118,15 @@ function viewFor(node: TailnetNode, input: ReconcileInput): PeerView {
 	const guessNote = guess
 		? ` It may already be saved as ${guess.env.name} with an old address; pairing checks that with Orca.`
 		: ''
+	const savedName = match?.env.name ?? knownAs?.envName ?? node.name
+	// The peer says it has not saved this machine. It asks for a link only once it approved this
+	// machine, and gets one only once this machine approved it.
+	const peerLacksUs = hello?.kind === 'ok' && hello.hello.pairedWithYou === false
+	const staleHere = !!match && match.verified && match.addressState === 'stale'
+	const backNote =
+		approved && peerLacksUs
+			? ` ${node.name} has not saved this machine yet: press Pair for this machine in Tailnet Pair on ${node.name}.`
+			: ''
 
 	let status: PeerStatus
 	let message: string
@@ -141,23 +150,28 @@ function viewFor(node: TailnetNode, input: ReconcileInput): PeerView {
 			: pluginPresent || pluginBusy
 				? `${node.name} asked to pair with this machine. Press Pair to approve.${guessNote}`
 				: `${node.name} asked to pair, but its pairing port does not answer from here. Approving lets it pair with this machine.`
+	} else if (savedHere && !approved && peerLacksUs && !staleHere) {
+		// Saved one way only, typically by an earlier manual pairing. Nothing asks for the other
+		// direction until this machine approves the peer, so ask the person here.
+		status = 'needs-approval'
+		message = `Saved here as ${savedName}, but ${node.name} has not saved this machine. Press Pair to let ${node.name} pair with this machine too.`
 	} else if (match && match.verified && match.addressState !== 'stale') {
 		status = 'paired'
 		message =
-			match.addressState === 'magicdns'
+			(match.addressState === 'magicdns'
 				? `Saved as ${match.env.name} by MagicDNS name.`
 				: match.addressState === 'ip'
 					? `Saved as ${match.env.name} by IP ${match.host}; it breaks if that IP changes.`
-					: `Saved as ${match.env.name} through ${match.host}.`
+					: `Saved as ${match.env.name} through ${match.host}.`) + backNote
 	} else if (match && match.verified) {
 		status = 'needs-repair'
 		message = `${match.env.name} still points at ${match.host}, an old address of ${node.name}. Repair re-pairs it.`
 	} else if (match && !guess) {
 		status = 'paired'
-		message = `Probably saved as ${match.env.name} through ${match.host} (going by the runtime id ${node.name} reports; not verified).`
+		message = `Probably saved as ${match.env.name} through ${match.host} (going by the runtime id ${node.name} reports; not verified).${backNote}`
 	} else if (knownAs) {
 		status = 'paired'
-		message = `Orca already has this server saved as ${knownAs.envName}.`
+		message = `Orca already has this server saved as ${knownAs.envName}.${backNote}`
 	} else if (rt?.lastError && !rt.waiting) {
 		status = 'error'
 		message = rt.lastError
@@ -248,7 +262,8 @@ export function isSavedHere(view: Pick<PeerView, 'environment'>, knownAs: boolea
 }
 
 export function buildPeerViews(input: ReconcileInput): PeerView[] {
-	const nodes = input.status?.peers ?? []
+	// Phones and TVs are left out unless the person asked to see them.
+	const nodes = (input.status?.peers ?? []).filter((node) => input.config.includeMobileNodes || !isMobileNode(node))
 	const views = nodes.map((node) => viewFor(node, input))
 	return views.sort(
 		(a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)

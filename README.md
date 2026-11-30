@@ -71,6 +71,11 @@ Two machines, `host-a` and `host-b`, both run Tailnet Pair.
 4. **Both ways.** `host-b` does the same towards `host-a`. When one side gives out a link, it
    schedules its own request right away, so the second direction usually completes within seconds.
 
+When only one side has the other saved, for example from an earlier manual pairing, both machines
+show **Needs approval**. The one without the entry offers Pair as usual. The one that has it says
+"Saved here as …, but host-b has not saved this machine": its Pair lets the other machine get a
+link. Press Pair on both, in either order.
+
 ```
 host-a                                              host-b
   | GET  /v1/hello                       -------->   | who is calling? (tailscale whois)
@@ -203,6 +208,7 @@ changes. Repair can move it to the MagicDNS name, with the same caveat.
 | Allowed tags | empty | Also trust machines with these tags, for example `tag:orca`. |
 | Allowed peers | empty | When set, consider only these node IDs (`nAbC…CNTRL` or `id:<id>`, trusted whoever owns them) or MagicDNS names (which only narrow the list). Host names are never used. |
 | Include machines from other tailnets | off | Consider machines shared in, machines of people this tailnet shares with, and machines whose tailnet cannot be determined. |
+| Include phones and TVs | off | List and probe iOS, Android and tvOS devices too. Orca does not run on them, so by default they are left out. |
 | Orca runtime port | 6768 | Port probed on each peer to see whether Orca runs there. |
 | Pairing port | 6767 | Port Tailnet Pair listens on (Tailscale addresses only). Use the same on every machine. |
 | Scan interval (seconds) | 60 | How often to scan in the background (15 to 3600). |
@@ -225,6 +231,8 @@ changes. Repair can move it to the MagicDNS name, with the same caveat.
   - *permission denied*: the configured path is not an executable you may run.
 - **Plugin missing**: Orca answers there but Tailnet Pair does not. Install it on that machine,
   and check the pairing port matches.
+- **Paired, This machine only**: this machine has the peer saved, but the peer has not saved this
+  machine. Press Pair on the peer, and on this machine if it asks.
 - **Waiting for peer**: this machine approved the peer; open Tailnet Pair on the peer and press
   Pair there.
 - **Busy**: Tailnet Pair on that machine had too many requests to answer, for example while
