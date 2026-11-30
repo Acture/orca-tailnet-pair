@@ -1,0 +1,24 @@
+{
+	"Version": "1.104.7-t0000000-g0000000",
+	"TUN": true,
+	"BackendState": "Stopped",
+	"HaveNodeKey": true,
+	"AuthURL": "",
+	"TailscaleIPs": null,
+	"Self": {
+		"ID": "nA000000001CNTRL",
+		"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000a",
+		"HostName": "host-a",
+		"DNSName": "",
+		"OS": "windows",
+		"UserID": 1001,
+		"TailscaleIPs": null,
+		"Online": false,
+		"LastSeen": "0001-01-01T00:00:00Z"
+	},
+	"Health": ["Tailscale is stopped."],
+	"MagicDNSSuffix": "",
+	"CurrentTailnet": null,
+	"Peer": null,
+	"User": null
+}

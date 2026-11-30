@@ -1,0 +1,118 @@
+{
+	"Version": "1.104.7-t0000000-g0000000",
+	"TUN": true,
+	"BackendState": "Running",
+	"HaveNodeKey": true,
+	"AuthURL": "",
+	"TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
+	"Self": {
+		"ID": "nA000000001CNTRL",
+		"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000a",
+		"HostName": "host-a",
+		"DNSName": "host-a.tail0000.ts.net.",
+		"OS": "windows",
+		"UserID": 1001,
+		"TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
+		"Online": true,
+		"LastSeen": "0001-01-01T00:00:00Z"
+	},
+	"Health": [],
+	"MagicDNSSuffix": "tail0000.ts.net",
+	"CurrentTailnet": {
+		"Name": "example.com",
+		"StableID": "T0000000000CNTRL",
+		"MagicDNSSuffix": "tail0000.ts.net",
+		"MagicDNSEnabled": true
+	},
+	"CertDomains": null,
+	"Peer": {
+		"nodekey:000000000000000000000000000000000000000000000000000000000000000b": {
+			"ID": "nB000000002CNTRL",
+			"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000b",
+			"HostName": "host-b",
+			"DNSName": "host-b.tail0000.ts.net.",
+			"OS": "macOS",
+			"UserID": 1001,
+			"TailscaleIPs": ["100.64.0.2", "fd7a:115c:a1e0::2"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:000000000000000000000000000000000000000000000000000000000000000c": {
+			"ID": "nC000000003CNTRL",
+			"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000c",
+			"HostName": "host-c",
+			"DNSName": "host-c.tail0000.ts.net.",
+			"OS": "linux",
+			"UserID": 9000,
+			"TailscaleIPs": ["100.64.0.3", "fd7a:115c:a1e0::3"],
+			"Tags": ["tag:orca"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:000000000000000000000000000000000000000000000000000000000000000d": {
+			"ID": "nD000000004CNTRL",
+			"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000d",
+			"HostName": "host-d",
+			"DNSName": "host-d.tail0000.ts.net.",
+			"OS": "linux",
+			"UserID": 1002,
+			"TailscaleIPs": ["100.64.0.4", "fd7a:115c:a1e0::4"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:000000000000000000000000000000000000000000000000000000000000000e": {
+			"ID": "nE000000005CNTRL",
+			"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000e",
+			"HostName": "host-e",
+			"DNSName": "host-e.other0000.ts.net.",
+			"OS": "linux",
+			"UserID": 2001,
+			"TailscaleIPs": ["100.64.0.5"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:000000000000000000000000000000000000000000000000000000000000000f": {
+			"ID": "nF000000006CNTRL",
+			"PublicKey": "nodekey:000000000000000000000000000000000000000000000000000000000000000f",
+			"HostName": "host-f",
+			"DNSName": "host-f.tail0000.ts.net.",
+			"OS": "windows",
+			"UserID": 1001,
+			"TailscaleIPs": ["100.64.0.6", "fd7a:115c:a1e0::6"],
+			"Online": false,
+			"LastSeen": "2026-11-29T20:00:00Z"
+		},
+		"nodekey:0000000000000000000000000000000000000000000000000000000000000011": {
+			"ID": "nH000000008CNTRL",
+			"PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000011",
+			"HostName": "host-g",
+			"DNSName": "host-g.friend0000.ts.net.",
+			"OS": "linux",
+			"UserID": 2002,
+			"TailscaleIPs": ["100.64.0.8"],
+			"Online": true,
+			"ShareeNode": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:0000000000000000000000000000000000000000000000000000000000000010": {
+			"ID": "nG000000007CNTRL",
+			"PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000010",
+			"HostName": "exit-1",
+			"DNSName": "us-test-wg-001.mullvad.ts.net.",
+			"OS": "linux",
+			"UserID": 3001,
+			"TailscaleIPs": ["100.64.0.7"],
+			"Online": true,
+			"ExitNodeOption": true,
+			"LastSeen": "0001-01-01T00:00:00Z"
+		}
+	},
+	"User": {
+		"1001": { "ID": 1001, "LoginName": "owner@example.com", "DisplayName": "Owner", "ProfilePicURL": "" },
+		"1002": { "ID": 1002, "LoginName": "teammate@example.com", "DisplayName": "Teammate", "ProfilePicURL": "" },
+		"2001": { "ID": 2001, "LoginName": "friend@example.net", "DisplayName": "Friend", "ProfilePicURL": "" },
+		"2002": { "ID": 2002, "LoginName": "guest@example.org", "DisplayName": "Guest", "ProfilePicURL": "" },
+		"9000": { "ID": 9000, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices", "ProfilePicURL": "" }
+	},
+	"ClientVersion": null
+}

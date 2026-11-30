@@ -1,0 +1,161 @@
+{
+	"manifestVersion": 2,
+	"id": "tailnet-pair",
+	"name": "Tailnet Pair",
+	"version": "0.0.1",
+	"description": "Finds the Orca machines on your Tailscale tailnet and pairs them with each other in both directions, after a one-time approval on each machine.",
+	"license": "MIT",
+	"engines": {
+		"orca": ">=1.4.248"
+	},
+	"execution": "trusted-worker",
+	"pluginApi": 1,
+	"main": "src/worker.ts",
+	"capabilities": [
+		{ "kind": "settings:own" },
+		{ "kind": "storage:own" },
+		{ "kind": "notifications:show" }
+	],
+	"contributes": {
+		"panels": [
+			{
+				"id": "peers",
+				"title": "Tailnet Pair",
+				"icon": "globe",
+				"entry": "src/panel.tsx",
+				"ui": "components"
+			}
+		],
+		"statusBarItems": [
+			{
+				"id": "tailnet-status",
+				"text": "Tailnet",
+				"icon": "link",
+				"tone": "neutral",
+				"tooltip": "Tailnet Pair: click to scan the tailnet now",
+				"command": "tailnetPair.scanNow"
+			}
+		],
+		"commands": [
+			{
+				"id": "tailnetPair.scanNow",
+				"title": "Tailnet Pair: Scan Now",
+				"when": "global"
+			}
+		],
+		"settings": [
+			{
+				"key": "enabled",
+				"title": "Pair over the tailnet",
+				"description": "Scan the tailnet, pair with approved peers and answer their pairing requests. Turn off to stop all of it and close the pairing port.",
+				"type": "boolean",
+				"default": true
+			},
+			{
+				"key": "autoApprove",
+				"title": "Approve new peers automatically",
+				"description": "Pair with every trusted peer without asking. When off, each new peer needs one Pair press in this panel, on each machine.",
+				"type": "boolean",
+				"default": false
+			},
+			{
+				"key": "requireSameUser",
+				"title": "Only machines owned by my Tailscale user",
+				"description": "Trust only peers owned by the same Tailscale user as this machine. Tagged machines belong to the tailnet rather than a user; trust them with Allowed tags.",
+				"type": "boolean",
+				"default": true
+			},
+			{
+				"key": "allowedTags",
+				"title": "Allowed tags",
+				"description": "Also trust peers that carry any of these Tailscale tags, comma-separated (for example tag:orca).",
+				"type": "string",
+				"default": "",
+				"maxLength": 1024,
+				"placeholder": "tag:orca"
+			},
+			{
+				"key": "allowedPeers",
+				"title": "Allowed peers",
+				"description": "When set, consider only these peers, comma-separated: Tailscale node IDs (nAbC…CNTRL, or id:<id>), MagicDNS names or MagicDNS labels. A listed node ID is trusted whoever owns it; a listed name only narrows the list, and the ownership and tag rules still apply. Host names a device reports are never used.",
+				"type": "string",
+				"default": "",
+				"maxLength": 4096,
+				"placeholder": "host-b, nAbC123CNTRL"
+			},
+			{
+				"key": "allowSharedNodes",
+				"title": "Include machines from other tailnets",
+				"description": "Machines shared in from another tailnet, machines of people this tailnet shares with, and machines whose tailnet cannot be determined belong to someone else. They are never trusted unless this is on.",
+				"type": "boolean",
+				"default": false
+			},
+			{
+				"key": "orcaPort",
+				"title": "Orca runtime port",
+				"description": "Port probed on each peer to see whether Orca runs there.",
+				"type": "integer",
+				"default": 6768,
+				"minimum": 1,
+				"maximum": 65535
+			},
+			{
+				"key": "beaconPort",
+				"title": "Pairing port",
+				"description": "Port this plugin listens on, on this machine's Tailscale addresses only, to exchange access links with approved peers. Use the same port on every machine.",
+				"type": "integer",
+				"default": 6767,
+				"minimum": 1024,
+				"maximum": 65535
+			},
+			{
+				"key": "scanIntervalSeconds",
+				"title": "Scan interval (seconds)",
+				"description": "How often to look for peers in the background (15 to 3600).",
+				"type": "integer",
+				"default": 60,
+				"minimum": 15,
+				"maximum": 3600
+			},
+			{
+				"key": "probeTimeoutMs",
+				"title": "Probe timeout (milliseconds)",
+				"description": "How long to wait for each peer to answer a probe (200 to 10000).",
+				"type": "integer",
+				"default": 1500,
+				"minimum": 200,
+				"maximum": 10000
+			},
+			{
+				"key": "useMagicDns",
+				"title": "Prefer MagicDNS names",
+				"description": "Save peers by their MagicDNS name, which survives IP changes, when it resolves on this machine. Otherwise the peer's current Tailscale IP is used.",
+				"type": "boolean",
+				"default": true
+			},
+			{
+				"key": "notifications",
+				"title": "Notifications",
+				"description": "Show a desktop notification when a peer asks to pair, a pairing completes, or a saved address goes stale.",
+				"type": "boolean",
+				"default": true
+			},
+			{
+				"key": "tailscalePath",
+				"title": "Tailscale CLI path",
+				"description": "Leave empty to find the tailscale command automatically.",
+				"type": "string",
+				"default": "",
+				"maxLength": 1024
+			},
+			{
+				"key": "orcaCliPath",
+				"title": "Orca CLI path",
+				"description": "Leave empty to use the orca command that ships with this Orca.",
+				"type": "string",
+				"default": "",
+				"maxLength": 1024
+			}
+		]
+	}
+}

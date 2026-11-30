@@ -1,0 +1,22 @@
+{
+	"Node": {
+		"ID": 2,
+		"StableID": "nB000000002CNTRL",
+		"Name": "host-b.tail0000.ts.net.",
+		"User": 1001,
+		"Key": "nodekey:000000000000000000000000000000000000000000000000000000000000000b",
+		"Addresses": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"],
+		"AllowedIPs": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"],
+		"Hostinfo": { "OS": "macOS", "Hostname": "host-b" },
+		"Online": true,
+		"ComputedName": "host-b",
+		"ComputedNameWithHost": "host-b"
+	},
+	"UserProfile": {
+		"ID": 1001,
+		"LoginName": "owner@example.com",
+		"DisplayName": "Owner",
+		"ProfilePicURL": ""
+	},
+	"CapMap": null
+}
