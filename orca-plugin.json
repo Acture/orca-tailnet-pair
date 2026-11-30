@@ -2,7 +2,7 @@
 	"manifestVersion": 2,
 	"id": "tailnet-pair",
 	"name": "Tailnet Pair",
-	"version": "0.0.2",
+	"version": "0.0.3",
 	"description": "Finds the Orca machines on your Tailscale tailnet and pairs them with each other in both directions, after a one-time approval on each machine.",
 	"license": "MIT",
 	"engines": {
@@ -87,6 +87,13 @@
 				"key": "allowSharedNodes",
 				"title": "Include machines from other tailnets",
 				"description": "Machines shared in from another tailnet, machines of people this tailnet shares with, and machines whose tailnet cannot be determined belong to someone else. They are never trusted unless this is on.",
+				"type": "boolean",
+				"default": false
+			},
+			{
+				"key": "includeMobileNodes",
+				"title": "Include phones and TVs",
+				"description": "Orca does not run on iOS, Android or tvOS, so those devices are left out of the list and never probed. Turn this on to show them again.",
 				"type": "boolean",
 				"default": false
 			},

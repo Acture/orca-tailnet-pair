@@ -3,6 +3,7 @@ import { runCommand, type CommandOptions, type CommandResult, type CommandRunner
 import {
 	classifyMembership,
 	createTailscaleClient,
+	isMobileNode,
 	MAC_APP_CLI,
 	parseStatus,
 	parseWhois,
@@ -42,7 +43,7 @@ test('parses tailscale status: self, peers, flags and MagicDNS', () => {
 	assert.deepEqual(status.self?.ips, ['100.64.0.1', 'fd7a:115c:a1e0::1'])
 	assert.deepEqual(
 		status.peers.map((p) => p.name),
-		['host-b', 'host-c', 'host-d', 'host-e', 'host-f', 'host-g', 'us-test-wg-001']
+		['host-b', 'host-c', 'host-d', 'host-e', 'host-f', 'host-g', 'phone-a', 'tablet-a', 'tv-a', 'us-test-wg-001']
 	)
 	const byName = Object.fromEntries(status.peers.map((p) => [p.name, p]))
 	assert.equal(byName['host-b'].id, 'nB000000002CNTRL')
@@ -144,7 +145,7 @@ test('the client reports a missing CLI, a stopped service and bad output distinc
 		'tailscale',
 		runner({ ok: true, code: 0, stdout: JSON.stringify(fixture('tailscale-status.json')) })
 	)
-	assert.equal((await ok.status()).peers.length, 7)
+	assert.equal((await ok.status()).peers.length, 10)
 })
 
 test('on macOS a CLI launcher or Homebrew CLI comes before the app, which is still found', () => {
@@ -337,5 +338,19 @@ test('from a Dock-launched Orca, the macOS app answers as the CLI once told to, 
 	const status = await createTailscaleClient(MAC_APP_CLI, run, { env, timeoutMs: 20_000 }).status()
 	assert.equal(status.running, true)
 	assert.equal(status.self?.hostName, '测试机的 MacBook Pro')
-	assert.equal(status.peers.length, 7)
+	assert.equal(status.peers.length, 10)
+})
+
+test('phones, tablets and TVs are told apart by the OS Tailscale reports', () => {
+	for (const os of ['iOS', 'iPadOS', 'android', 'Android', 'tvOS']) {
+		assert.equal(isMobileNode({ os }), true, os)
+	}
+	for (const os of ['macOS', 'windows', 'linux', 'freebsd', null]) {
+		assert.equal(isMobileNode({ os }), false, String(os))
+	}
+	const byName = Object.fromEntries(parseStatus(fixture('tailscale-status.json')).peers.map((p) => [p.name, p]))
+	assert.deepEqual(
+		['phone-a', 'tablet-a', 'tv-a', 'host-b'].map((name) => isMobileNode(byName[name])),
+		[true, true, true, false]
+	)
 })

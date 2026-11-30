@@ -119,8 +119,10 @@ test('autoApprove counts as approval for trusted peers only', () => {
 })
 
 test('saved environments: MagicDNS and IP are paired, an old address needs repair', () => {
-	assert.equal(viewOfB(input({ probe: probe(helloOk()), match: match('magicdns') })).status, 'paired')
-	const ip = viewOfB(input({ probe: probe(helloOk()), match: match('ip', '100.64.0.2') }))
+	// host-b has saved this machine too.
+	const both = helloOk(false, true)
+	assert.equal(viewOfB(input({ probe: probe(both), match: match('magicdns') })).status, 'paired')
+	const ip = viewOfB(input({ probe: probe(both), match: match('ip', '100.64.0.2') }))
 	assert.equal(ip.status, 'paired')
 	assert.equal(ip.canRepair, true, 'an IP pairing can be moved to the MagicDNS name')
 	const stale = viewOfB(input({ probe: probe(helloOk()), match: match('stale', '100.64.0.99') }))
@@ -129,7 +131,7 @@ test('saved environments: MagicDNS and IP are paired, an old address needs repai
 	assert.equal(stale.canPair, false)
 	const noPlugin = viewOfB(input({ probe: probe({ kind: 'absent' }), match: match('stale', '100.64.0.99') }))
 	assert.equal(noPlugin.canRepair, false, 'repair needs the plugin on the peer')
-	const known = viewOfB(input({ probe: probe(helloOk()), state: recordKnownAs(emptyState(), B.id, 'build box', NOW) }))
+	const known = viewOfB(input({ probe: probe(both), state: recordKnownAs(emptyState(), B.id, 'build box', NOW) }))
 	assert.equal(known.status, 'paired')
 	assert.equal(known.canPair, false)
 })
@@ -146,10 +148,55 @@ test('a peer already saved here can still be approved to pair back (finding 7)',
 	const approved = input({ probe: probe(helloOk()), match: match('magicdns'), state: approve(asked, B.id, 'host-b', NOW) })
 	assert.equal(viewOfB(approved).status, 'paired')
 	assert.deepEqual(pairCandidates(buildPeerViews(approved), approved), [])
-	// Without a request, approving is still offered so host-b can pair back.
-	const quiet = viewOfB(input({ probe: probe(helloOk()), match: match('magicdns') }))
+	// Without a request, approving is still offered, in case host-b ever needs a new link.
+	const quiet = viewOfB(input({ probe: probe(helloOk(false, true)), match: match('magicdns') }))
 	assert.equal(quiet.status, 'paired')
 	assert.equal(quiet.canApprove, true)
+})
+
+test('a peer saved here that has not saved this machine asks for approval here', () => {
+	// Saved one way only (an earlier manual pairing, say): host-b reports it lacks this machine.
+	const oneWay = viewOfB(input({ probe: probe(helloOk(false, false)), match: match('ip', '100.64.0.2') }))
+	assert.equal(oneWay.status, 'needs-approval', 'not left as Paired with no button to press')
+	assert.equal(
+		oneWay.message,
+		'Saved here as host-b, but host-b has not saved this machine. Press Pair to let host-b pair with this machine too.'
+	)
+	assert.equal(oneWay.canApprove, true)
+	assert.equal(oneWay.environment?.id, 'env-b', 'the saved environment still shows')
+	const counted = buildPeerViews(input({ probe: probe(helloOk(false, false)), match: match('magicdns') }))
+	assert.equal(countPeers(counted).needsApproval, 1)
+
+	// Once approved here, the rest is up to host-b, and the message says so.
+	const approved = viewOfB(
+		input({
+			probe: probe(helloOk(false, false)),
+			match: match('magicdns'),
+			state: approve(emptyState(), B.id, 'host-b', NOW)
+		})
+	)
+	assert.equal(approved.status, 'paired')
+	assert.match(approved.message, /host-b has not saved this machine yet: press Pair for this machine in Tailnet Pair on host-b\.$/)
+	assert.deepEqual(pairCandidates([approved], input({ match: match('magicdns') })), [], 'nothing to fetch: it is saved here')
+
+	// Not when it is unknown whether host-b has this machine, nor when the saved entry needs repair.
+	assert.equal(viewOfB(input({ probe: probe(helloOk(false, null)), match: match('magicdns') })).status, 'paired')
+	assert.equal(viewOfB(input({ probe: probe(helloOk(false, false)), match: match('stale', '100.64.0.99') })).status, 'needs-repair')
+	// Nor once host-b has it.
+	assert.equal(viewOfB(input({ probe: probe(helloOk(false, true)), match: match('magicdns') })).status, 'paired')
+})
+
+test('phones and TVs are left out unless Include phones and TVs is on', () => {
+	const listed = (config: Record<string, unknown>) => buildPeerViews(input({ config })).map((v) => v.name)
+	const mobile = ['phone-a', 'tablet-a', 'tv-a']
+	assert.deepEqual(
+		listed({}).filter((name) => mobile.includes(name)),
+		[],
+		'iOS, Android and tvOS devices are not listed by default'
+	)
+	assert.deepEqual(listed({ includeMobileNodes: true }).filter((name) => mobile.includes(name)).sort(), mobile)
+	// Everything else is listed either way.
+	assert.deepEqual(listed({}), listed({ includeMobileNodes: true }).filter((name) => !mobile.includes(name)))
 })
 
 test('unverified guesses never allow Repair and never hold pairing back (finding 4)', () => {
@@ -163,7 +210,7 @@ test('unverified guesses never allow Repair and never hold pairing back (finding
 		assert.deepEqual(pairCandidates(buildPeerViews(approved), approved), [B.id], `${via}: pairing goes ahead and lets Orca decide`)
 	}
 	// A tunnel the peer's own runtime id points at: shown as a probable pairing, and left alone.
-	const tunnel = viewOfB(input({ probe: probe(helloOk()), match: match('other', '127.0.0.1', 'runtime') }))
+	const tunnel = viewOfB(input({ probe: probe(helloOk(false, true)), match: match('other', '127.0.0.1', 'runtime') }))
 	assert.equal(tunnel.status, 'paired')
 	assert.match(tunnel.message, /not verified/)
 	assert.equal(tunnel.canRepair, false)

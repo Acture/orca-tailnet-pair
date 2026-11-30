@@ -2,7 +2,7 @@
 // src/worker.ts both import it. Nothing here ever carries an access link, token or key.
 
 /** This plugin's version; peers see it in the beacon's hello. */
-export const PLUGIN_VERSION = '0.0.2'
+export const PLUGIN_VERSION = '0.0.3'
 
 /** Version of the HTTP protocol two copies of this plugin speak to each other. */
 export const BEACON_PROTOCOL = 1

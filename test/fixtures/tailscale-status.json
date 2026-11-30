@@ -105,6 +105,39 @@
 			"Online": true,
 			"ExitNodeOption": true,
 			"LastSeen": "0001-01-01T00:00:00Z"
+		},
+		"nodekey:0000000000000000000000000000000000000000000000000000000000000012": {
+			"ID": "nM100000001CNTRL",
+			"PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000012",
+			"HostName": "phone-a",
+			"DNSName": "phone-a.tail0000.ts.net.",
+			"OS": "iOS",
+			"UserID": 1001,
+			"TailscaleIPs": ["100.64.0.9", "fd7a:115c:a1e0::9"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:0000000000000000000000000000000000000000000000000000000000000013": {
+			"ID": "nM200000002CNTRL",
+			"PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000013",
+			"HostName": "tablet-a",
+			"DNSName": "tablet-a.tail0000.ts.net.",
+			"OS": "android",
+			"UserID": 1001,
+			"TailscaleIPs": ["100.64.0.10"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
+		},
+		"nodekey:0000000000000000000000000000000000000000000000000000000000000014": {
+			"ID": "nM300000003CNTRL",
+			"PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000014",
+			"HostName": "tv-a",
+			"DNSName": "tv-a.tail0000.ts.net.",
+			"OS": "tvOS",
+			"UserID": 1001,
+			"TailscaleIPs": ["100.64.0.11"],
+			"Online": true,
+			"LastSeen": "2026-11-30T08:00:00Z"
 		}
 	},
 	"User": {
