@@ -8,12 +8,18 @@ const CODE_PARAM_RE = /([?&#]code=)[A-Za-z0-9_\-+/=%]+/gi
 const JSON_SECRET_RE =
 	/("(?:deviceToken|token|pairingUrl|pairingCode|publicKeyB64|webClientUrl|qr)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi
 const LONG_TOKEN_RE = /\b[A-Za-z0-9_-]{40,}\b/g
+/** Tailscale auth and API keys (tskey-auth-…, tskey-api-…). */
+const TAILSCALE_KEY_RE = /\btskey-[A-Za-z0-9_-]+/g
+/** The token in a Tailscale login link, such as https://login.tailscale.com/a/1a2b3c4d. */
+const LOGIN_LINK_RE = /(https?:\/\/[^\s/"'<>]+\/a\/)[A-Za-z0-9]+/gi
 
 export function redactSecrets(text: string): string {
 	return text
 		.replace(LINK_RE, 'orca://pair?<redacted>')
 		.replace(CODE_PARAM_RE, '$1<redacted>')
 		.replace(JSON_SECRET_RE, '$1"<redacted>"')
+		.replace(TAILSCALE_KEY_RE, 'tskey-<redacted>')
+		.replace(LOGIN_LINK_RE, '$1<redacted>')
 		.replace(LONG_TOKEN_RE, '<redacted>')
 }
 

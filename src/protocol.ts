@@ -2,7 +2,7 @@
 // src/worker.ts both import it. Nothing here ever carries an access link, token or key.
 
 /** This plugin's version; peers see it in the beacon's hello. */
-export const PLUGIN_VERSION = '0.0.1'
+export const PLUGIN_VERSION = '0.0.2'
 
 /** Version of the HTTP protocol two copies of this plugin speak to each other. */
 export const BEACON_PROTOCOL = 1
@@ -98,6 +98,26 @@ export type PeerView = {
 
 export type TailscaleState = 'running' | 'stopped' | 'needs-login' | 'missing' | 'error' | 'unknown'
 
+/**
+ * What running the Tailscale CLI looked like when it failed, so the failure can be diagnosed from
+ * the panel and the log. The output excerpts have anything token-like redacted.
+ */
+export type TailscaleDiagnostics = {
+	/** The executable that was run, such as /usr/local/bin/tailscale. */
+	binary: string
+	/** Its arguments: fixed Tailscale subcommands, never anything secret. */
+	args: string[]
+	exitCode: number | null
+	/** The signal that ended it, such as SIGTERM after a timeout. */
+	signal: string | null
+	/** Why it could not run or be read (ENOENT, EACCES, a timeout, too much output); else null. */
+	error: string | null
+	/** The start of its error output (about 300 characters), redacted; empty when there was none. */
+	stderr: string
+	/** The start of its standard output, redacted; empty when there was none. */
+	stdout: string
+}
+
 export type TailnetSnapshot = {
 	version: string
 	enabled: boolean
@@ -109,6 +129,10 @@ export type TailnetSnapshot = {
 		selfName: string | null
 		selfDnsName: string | null
 		magicDns: boolean
+		/** The Tailscale CLI this plugin runs, once it has looked for one. */
+		cli: string | null
+		/** What the last failed `tailscale status` looked like; null while it works. */
+		diagnostics: TailscaleDiagnostics | null
 	}
 	orcaCli: { ok: boolean | null; message: string }
 	beacon: { listening: boolean; port: number; addresses: string[]; message: string }

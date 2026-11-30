@@ -22,9 +22,13 @@ test('a failing command never echoes its arguments', async () => {
 test('reports a missing executable and a timeout', async () => {
 	const missing = await runCommand('definitely-not-a-real-command-tailnet-pair', [], { timeoutMs: 5_000 })
 	assert.equal(missing.notFound, true)
+	assert.equal(missing.errno, 'ENOENT')
 	const slow = await runCommand(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { timeoutMs: 300 })
 	assert.equal(slow.timedOut, true)
 	assert.equal(slow.ok, false)
+	assert.equal(slow.signal, 'SIGTERM', 'the timeout says how it ended the command')
+	const failed = await runCommand(process.execPath, ['-e', 'process.exit(4)'], { timeoutMs: 20_000 })
+	assert.deepEqual([failed.code, failed.errno, failed.signal], [4, null, null])
 })
 
 test('parses JSON output even with noise around it', () => {

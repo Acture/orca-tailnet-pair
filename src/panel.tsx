@@ -23,7 +23,7 @@ import {
 	type TableRow,
 	type Tone
 } from 'orca'
-import type { PeerStatus, PeerView, TailnetSnapshot } from './protocol.ts'
+import type { PeerStatus, PeerView, TailnetSnapshot, TailscaleDiagnostics } from './protocol.ts'
 
 const snapshot = atom<TailnetSnapshot | null>('snapshot', null)
 const selectedId = atom<string | null>('selectedId', null)
@@ -300,6 +300,37 @@ function PeerDetails({ peer }: { peer: PeerView }) {
 	)
 }
 
+/** What the Tailscale CLI was run as and what it gave back, so a failure can be diagnosed. */
+export function diagnosticItems(d: TailscaleDiagnostics): KeyValueItem[] {
+	const ended = d.signal ? `ended by ${d.signal}` : d.exitCode !== null ? `exit code ${d.exitCode}` : null
+	const items: KeyValueItem[] = [
+		{ label: 'Command', value: [d.binary, ...d.args].join(' '), code: true },
+		{ label: 'Result', value: [ended, d.error].filter((part) => !!part).join(', ') || 'unknown' }
+	]
+	if (d.stderr) {
+		items.push({ label: 'Error output', value: d.stderr, code: true })
+	}
+	if (d.stdout) {
+		items.push({ label: 'Output', value: d.stdout, code: true })
+	}
+	if (!d.stderr && !d.stdout) {
+		items.push({ label: 'Output', value: 'none' })
+	}
+	return items
+}
+
+function TailscaleProblem({ message, diagnostics }: { message: string; diagnostics: TailscaleDiagnostics | null }) {
+	if (!diagnostics) {
+		return <Text size="sm">{message}</Text>
+	}
+	return (
+		<Stack gap="sm">
+			<Text size="sm">{message}</Text>
+			<KeyValue items={diagnosticItems(diagnostics)} />
+		</Stack>
+	)
+}
+
 function SystemCallouts({ state }: { state: TailnetSnapshot }) {
 	const ts = state.tailscale
 	return (
@@ -311,12 +342,12 @@ function SystemCallouts({ state }: { state: TailnetSnapshot }) {
 			) : null}
 			{state.enabled && (ts.state === 'missing' || ts.state === 'error') ? (
 				<Callout tone="danger" title="Tailscale is not available" icon="error">
-					{ts.message}
+					<TailscaleProblem message={ts.message} diagnostics={ts.diagnostics} />
 				</Callout>
 			) : null}
 			{state.enabled && (ts.state === 'stopped' || ts.state === 'needs-login') ? (
 				<Callout tone="warning" title="Tailscale is not connected" icon="warning">
-					{ts.message}
+					<TailscaleProblem message={ts.message} diagnostics={ts.diagnostics} />
 				</Callout>
 			) : null}
 			{state.enabled && state.orcaCli.ok === false ? (
